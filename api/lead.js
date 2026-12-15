@@ -9,7 +9,7 @@ const LEAD_EMAIL = 'bc@southernhl.co';
 /* Other sites allowed to send leads here. They use the Resend route only, with their own sender name and CCs
    (set here on the server, never taken from the browser). */
 const PARTNERS = {
-  'https://wcr-listings.vercel.app': { name: 'WorldCorp Listings Map', cc: [], page: 'https://wcr-listings.vercel.app/' }
+  'https://wcr-listings.vercel.app': { name: 'WorldCorp Listings Map', cc: ['Krystal@wwaflorida.com'], page: 'https://wcr-listings.vercel.app/' }
 };
 const SITE = 'https://builderratespecial.com';
 const HUBSPOT = 'https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281';
