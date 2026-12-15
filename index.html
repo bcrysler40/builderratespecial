@@ -433,7 +433,7 @@ function openQR(slug){
 // copy each lead into HubSpot (same form as southernhl.com)
 function sendToHubSpot(p,f){
     const ck=(document.cookie.match(/hubspotutk=([^;]+)/)||[])[1];
-    return fetch('https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(20000),
+    return fetch('https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(8000),
       body:JSON.stringify({fields:[{name:'firstname',value:f.first_name.value.trim()},{name:'lastname',value:f.last_name.value.trim()},{name:'email',value:f.email.value.trim()},{name:'phone',value:f.phone.value.trim()}],
         context:Object.assign({pageUri:location.href,pageName:'Builder Rate Special map – '+(p.Property||'General inquiry')},ck?{hutk:ck}:{})})})
       .then(r=>{if(!r.ok)throw new Error('HubSpot '+r.status);});
@@ -443,7 +443,7 @@ function sendToHubSpot(p,f){
 function sendToServer(p,f){
   const ck=(document.cookie.match(/hubspotutk=([^;]+)/)||[])[1]||'';
   return fetch('/api/lead',{method:'POST',headers:{'Content-Type':'application/json'},
-    signal:AbortSignal.timeout(15000),body:JSON.stringify({first_name:f.first_name.value.trim(),last_name:f.last_name.value.trim(),email:f.email.value.trim(),phone:f.phone.value.trim(),_honey:f._honey.value,hutk:ck,pageUri:location.href,payload:p})})
+    signal:AbortSignal.timeout(10000),body:JSON.stringify({first_name:f.first_name.value.trim(),last_name:f.last_name.value.trim(),email:f.email.value.trim(),phone:f.phone.value.trim(),_honey:f._honey.value,hutk:ck,pageUri:location.href,payload:p})})
     .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error('server '+r.status);});
 }
 
@@ -472,13 +472,13 @@ function bindForm(){$('leadForm').addEventListener('submit',async e=>{
     Submitted:new Date().toLocaleString('en-US',{timeZone:'America/New_York'})
   };
   if(payload.Email)payload._replyto=payload.Email;
-  const b=$('sendBtn');b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='Sending…';err.style.display='none';
+  const b=$('sendBtn');b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='Sending…';err.style.display='none';const slow=setTimeout(()=>{if(b.disabled)b.textContent='Still sending… one moment';},4000);
   try{
    try{await sendToServer(payload,f)}catch(se){
     console.warn('Lead server:',se.message);
     // backup: send straight from the browser; the lead counts if either one accepts it
     const [em,hs]=await Promise.allSettled([
-      fetch('https://formsubmit.co/ajax/'+CFG.leadEmail,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},signal:AbortSignal.timeout(20000),body:JSON.stringify(payload)})
+      fetch('https://formsubmit.co/ajax/'+CFG.leadEmail,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},signal:AbortSignal.timeout(12000),body:JSON.stringify(payload)})
         .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok||String(j.success)!=='true')throw new Error(j.message||'email failed');}),
       sendToHubSpot(payload,f)]);
     if(em.status==='rejected')console.warn('Lead email:',em.reason&&em.reason.message);
@@ -492,7 +492,7 @@ function bindForm(){$('leadForm').addEventListener('submit',async e=>{
     const txt=Object.entries(payload).filter(([k,v])=>k[0]!=='_'&&v).map(([k,v])=>k+': '+v).join('\r\n');
     const mail='mailto:'+CFG.leadEmail+'?subject='+encodeURIComponent(payload._subject)+'&body='+encodeURIComponent(txt);
     err.innerHTML=`Sorry, that didn't go through. <a href="#" id="mailLead" style="color:inherit;font-weight:700;text-decoration:underline">Email us your info instead</a> (already filled in) or call <a href="tel:${CFG.phone.replace(/\D/g,'')}" style="color:inherit;font-weight:700">${CFG.phone}</a>.`;$('mailLead').href=mail;err.style.display='block';
-    b.disabled=false;b.removeAttribute('aria-busy');b.textContent='Send my info';
+    clearTimeout(slow);b.disabled=false;b.removeAttribute('aria-busy');b.textContent='Send my info';
   }
 });}
 bindForm();
