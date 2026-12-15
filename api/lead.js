@@ -2,7 +2,9 @@
    Routes (all tried at once; the lead counts if any one accepts it):
    1. HubSpot form (same form as southernhl.com)
    2. FormSubmit email to LEAD_EMAIL
-   3. Resend email to LEAD_EMAIL – only when RESEND_API_KEY is set in Vercel */
+   3. Resend email to RESEND_TO (or LEAD_EMAIL) – only when RESEND_API_KEY is set in Vercel
+      While LEAD_FROM is onboarding@resend.dev, Resend only delivers to the Resend account's own email,
+      so RESEND_TO must be that address until builderratespecial.com is verified in Resend. */
 const LEAD_EMAIL = 'bc@southernhl.co';
 const SITE = 'https://builderratespecial.com';
 const HUBSPOT = 'https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281';
@@ -53,7 +55,7 @@ async function toResend(lead) {
   const rows = Object.entries(Object.assign({ Name: lead.first + ' ' + lead.last, Email: lead.email, Phone: lead.phone }, lead.details)).filter(([, v]) => v);
   const r = await post('https://api.resend.com/emails', {
     from: process.env.LEAD_FROM || 'Builder Rate Special <leads@builderratespecial.com>',
-    to: [LEAD_EMAIL], reply_to: lead.email, subject: lead.subject,
+    to: [process.env.RESEND_TO || LEAD_EMAIL], reply_to: lead.email, subject: lead.subject,
     text: rows.map(([k, v]) => k + ': ' + v).join('\n'),
     html: '<table cellpadding="8" style="border-collapse:collapse;font:15px Arial,sans-serif">' + rows.map(([k, v]) => `<tr><td style="border:1px solid #ddd"><b>${esc(k)}</b></td><td style="border:1px solid #ddd">${esc(v)}</td></tr>`).join('') + '</table>'
   }, { Authorization: 'Bearer ' + process.env.RESEND_API_KEY });
