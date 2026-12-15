@@ -439,7 +439,15 @@ function sendToHubSpot(p,f){
       .then(r=>{if(!r.ok)throw new Error('HubSpot '+r.status);});
 }
 
-// submit → email via FormSubmit
+// main route: our own server (/api/lead) delivers to email + HubSpot, so ad blockers can't stop it
+function sendToServer(p,f){
+  const ck=(document.cookie.match(/hubspotutk=([^;]+)/)||[])[1]||'';
+  return fetch('/api/lead',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({first_name:f.first_name.value.trim(),last_name:f.last_name.value.trim(),email:f.email.value.trim(),phone:f.phone.value.trim(),_honey:f._honey.value,hutk:ck,pageUri:location.href,payload:p})})
+    .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error('server '+r.status);});
+}
+
+// submit the lead form
 function bindForm(){$('leadForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const f=e.target,err=$('err');
@@ -464,9 +472,11 @@ function bindForm(){$('leadForm').addEventListener('submit',async e=>{
     Submitted:new Date().toLocaleString('en-US',{timeZone:'America/New_York'})
   };
   if(payload.Email)payload._replyto=payload.Email;
-  const b=$('sendBtn');b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='Sending…';
+  const b=$('sendBtn');b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='Sending…';err.style.display='none';
   try{
-    // send to email and HubSpot at the same time; the lead counts if either one accepts it
+   try{await sendToServer(payload,f)}catch(se){
+    console.warn('Lead server:',se.message);
+    // backup: send straight from the browser; the lead counts if either one accepts it
     const [em,hs]=await Promise.allSettled([
       fetch('https://formsubmit.co/ajax/'+CFG.leadEmail,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)})
         .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok||String(j.success)!=='true')throw new Error(j.message||'email failed');}),
@@ -474,12 +484,13 @@ function bindForm(){$('leadForm').addEventListener('submit',async e=>{
     if(em.status==='rejected')console.warn('Lead email:',em.reason&&em.reason.message);
     if(hs.status==='rejected')console.warn('Lead HubSpot:',hs.reason&&hs.reason.message);
     if(em.status==='rejected'&&hs.status==='rejected')throw new Error('send failed');
+   }
     try{if(window.gtag)gtag('event','generate_lead',{form:'builder_rate_map'});if(window.fbq)fbq('track','Lead');}catch(_){}
     $('leadBody').innerHTML=`<div class="ok" role="status"><div style="font-size:40px" aria-hidden="true">✅</div><h3 tabindex="-1" id="okH">Thanks, ${payload.Name.split(' ')[0]}!</h3><p>We received your info${h?' about <b>'+label(h)+'</b>':''}. Someone from our team will reach out shortly.</p><p style="color:#5d6b7a;font-size:14px">Questions now? Call <a href="tel:${CFG.phone.replace(/\D/g,'')}">${CFG.phone}</a></p><button type="button" class="btn btn-navy" onclick="closeModal('leadModal')">Back to the map</button></div>`;
     $('okH').focus();
   }catch(x){
     err.innerHTML=`Sorry, that didn't go through. Please try again or call <b>${CFG.phone}</b>.`;err.style.display='block';
-    b.disabled=false;b.textContent='Send my info';
+    b.disabled=false;b.removeAttribute('aria-busy');b.textContent='Send my info';
   }
 });}
 bindForm();
