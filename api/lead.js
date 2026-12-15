@@ -35,7 +35,11 @@ async function toHubSpot(lead, ctx) {
   let r = await post(HUBSPOT, { fields, context: Object.assign({}, context, extra) });
   // a stale tracking cookie or odd IP must never cost us the lead
   if (r.status === 400 && Object.keys(extra).length) r = await post(HUBSPOT, { fields, context });
-  if (!r.ok) throw new Error('HubSpot ' + r.status);
+  if (!r.ok) {
+    // say which form field HubSpot rejected; strip anything that could be the buyer's own info
+    const why = (r.json.errors || []).map(e => String(e.errorType || '') + ' ' + ((String(e.message || '').match(/fields?\.[\w./-]+|'[\w./-]+'/) || [''])[0])).join('; ');
+    throw new Error('HubSpot ' + r.status + ' ' + why);
+  }
 }
 
 async function toFormSubmit(lead) {
