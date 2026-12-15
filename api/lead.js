@@ -6,6 +6,11 @@
       While LEAD_FROM is onboarding@resend.dev, Resend only delivers to the Resend account's own email,
       so RESEND_TO must be that address until builderratespecial.com is verified in Resend. */
 const LEAD_EMAIL = 'bc@southernhl.co';
+/* Other sites allowed to send leads here. They use the Resend route only, with their own sender name and CCs
+   (set here on the server, never taken from the browser). */
+const PARTNERS = {
+  'https://wcr-listings.vercel.app': { name: 'WorldCorp Listings Map', cc: ['rich@barnerenterprises.com'], page: 'https://wcr-listings.vercel.app/' }
+};
 const SITE = 'https://builderratespecial.com';
 const HUBSPOT = 'https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281';
 const TIMEOUT = 7000;
@@ -51,11 +56,13 @@ async function toFormSubmit(lead) {
   if (!r.ok || String(r.json.success) !== 'true') throw new Error('FormSubmit ' + r.status);
 }
 
-async function toResend(lead) {
+async function toResend(lead, site) {
+  const from = process.env.LEAD_FROM || 'Builder Rate Special <leads@builderratespecial.com>';
   const rows = Object.entries(Object.assign({ Name: lead.first + ' ' + lead.last, Email: lead.email, Phone: lead.phone }, lead.details)).filter(([, v]) => v);
   const r = await post('https://api.resend.com/emails', {
-    from: process.env.LEAD_FROM || 'Builder Rate Special <leads@builderratespecial.com>',
+    from: site ? site.name + ' <' + ((from.match(/<([^>]+)>/) || [])[1] || from) + '>' : from,
     to: [process.env.RESEND_TO || LEAD_EMAIL], reply_to: lead.email, subject: lead.subject,
+    ...(site && site.cc.length ? { cc: site.cc } : {}),
     text: rows.map(([k, v]) => k + ': ' + v).join('\n'),
     html: '<table cellpadding="8" style="border-collapse:collapse;font:15px Arial,sans-serif">' + rows.map(([k, v]) => `<tr><td style="border:1px solid #ddd"><b>${esc(k)}</b></td><td style="border:1px solid #ddd">${esc(v)}</td></tr>`).join('') + '</table>'
   }, { Authorization: 'Bearer ' + process.env.RESEND_API_KEY });
@@ -64,6 +71,14 @@ async function toResend(lead) {
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  const site = PARTNERS[req.headers.origin] || null;
+  if (site) {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ ok: false, error: 'POST only' }); }
   let b;
   try { b = req.body; } catch (_) { b = null; }
@@ -81,8 +96,9 @@ module.exports = async (req, res) => {
     hutk: /^[a-f0-9]{32}$/i.test(b.hutk || '') ? b.hutk : '',
     ip: String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
   };
-  const routes = { hubspot: toHubSpot(lead, ctx), formsubmit: toFormSubmit(lead) };
-  if (process.env.RESEND_API_KEY) routes.resend = toResend(lead);
+  const routes = site ? {} : { hubspot: toHubSpot(lead, ctx), formsubmit: toFormSubmit(lead) };
+  if (process.env.RESEND_API_KEY) routes.resend = toResend(lead, site);
+  if (!Object.keys(routes).length) return res.status(503).json({ ok: false, error: 'no delivery route' });
   const names = Object.keys(routes);
   const done = await Promise.allSettled(Object.values(routes));
   const sent = {};
@@ -91,6 +107,6 @@ module.exports = async (req, res) => {
     if (d.status === 'rejected') console.error('Lead route failed:', names[i], d.reason && d.reason.message);   // no personal info in logs
   });
   const ok = Object.values(sent).some(Boolean);
-  console.log('Lead delivery:', JSON.stringify(sent));
+  console.log('Lead delivery' + (site ? ' (' + site.name + ')' : '') + ':', JSON.stringify(sent));
   return res.status(ok ? 200 : 502).json({ ok, sent });
 };
