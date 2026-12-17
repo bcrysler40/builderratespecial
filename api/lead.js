@@ -14,7 +14,7 @@ const PARTNERS = {
 const SITE = 'https://builderratespecial.com';
 const HUBSPOT = 'https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281';
 const TIMEOUT = 7000;
-const DETAILS = ['Property', 'List price', 'Status', 'Beds / Baths', 'Property map link', 'Google Maps', 'Buying timeline', 'Pre-approved', 'Message', 'Source', 'Submitted'];
+const DETAILS = ['Property', 'List price', 'Status', 'Beds / Baths', 'Property map link', 'Google Maps', 'Homes viewed', 'Buying timeline', 'Pre-approved', 'Message', 'Source', 'Submitted'];
 
 const clean = (v, max = 300) => String(v == null ? '' : v).trim().slice(0, max);
 const oneLine = (v, max) => clean(v, max).replace(/[\r\n]+/g, ' ');
@@ -39,9 +39,14 @@ async function toHubSpot(lead, ctx) {
   const extra = {};
   if (ctx.hutk) extra.hutk = ctx.hutk;
   if (ctx.ip) extra.ipAddress = ctx.ip;
-  let r = await post(HUBSPOT, { fields, context: Object.assign({}, context, extra) });
-  // a stale tracking cookie or odd IP must never cost us the lead
-  if (r.status === 400 && Object.keys(extra).length) r = await post(HUBSPOT, { fields, context });
+  // the home they want goes in HubSpot's message field so it shows on the contact
+  const d = lead.details;
+  const note = ['Home: ' + (d.Property || 'General inquiry'), d['List price'] && 'Price: ' + d['List price'], d['Homes viewed'] && 'Viewed: ' + d['Homes viewed'],
+    d['Buying timeline'] && 'Timeline: ' + d['Buying timeline'], d['Pre-approved'] && 'Pre-approved: ' + d['Pre-approved'],
+    d.Message && d.Message !== '(none)' && 'Message: ' + d.Message, d['Property map link'] && 'Map: ' + d['Property map link']].filter(Boolean).join('\n');
+  let r = await post(HUBSPOT, { fields: fields.concat([{ name: 'message', value: note }]), context: Object.assign({}, context, extra) });
+  // a form that refuses the message field, a stale tracking cookie or an odd IP must never cost us the lead
+  if (r.status === 400) { console.warn('HubSpot 400 with message/context; retrying with name, email and phone only'); r = await post(HUBSPOT, { fields, context }); }
   if (!r.ok) {
     // say which form field HubSpot rejected; strip anything that could be the buyer's own info
     const why = (r.json.errors || []).map(e => String(e.errorType || '') + ' ' + ((String(e.message || '').match(/fields?\.[\w./-]+|'[\w./-]+'/) || [''])[0])).join('; ');

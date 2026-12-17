@@ -704,6 +704,9 @@ sel.innerHTML='<option value="">General inquiry / not sure yet</option>'+HOMES.s
 // modals
 let PROMO=false;let SOURCE=new URLSearchParams(location.search).get('src')==='qr'?'QR code scan':'Map website';
 let LAST_FOCUS=null;
+// homes this visitor opened on the map or list, newest first, so the lead always carries an address
+const VIEWED=[];
+function noteView(slug){if(!HOMES.some(x=>x.slug===slug))return;const i=VIEWED.indexOf(slug);if(i>-1)VIEWED.splice(i,1);VIEWED.unshift(slug);VIEWED.length=Math.min(VIEWED.length,5)}
 function openModal(id,focusEl){LAST_FOCUS=document.activeElement;$(id).classList.add('open');document.querySelectorAll('body > :not(.modal):not(script)').forEach(e=>e.setAttribute('aria-hidden','true'));setTimeout(()=>{(focusEl||$(id).querySelector('button,input,select,textarea,a[href]')).focus()},30)}
 function closeModal(id){$(id).classList.remove('open');if(!document.querySelector('.modal.open')){document.querySelectorAll('body > [aria-hidden="true"]').forEach(e=>{if(!e.classList.contains('hp'))e.removeAttribute('aria-hidden')})}if(LAST_FOCUS&&document.contains(LAST_FOCUS))LAST_FOCUS.focus();else $('main').focus&&$('q').focus()}
 document.addEventListener('keydown',e=>{const m=document.querySelector('.modal.open');if(!m)return;
@@ -715,7 +718,9 @@ const LEAD_HTML=document.getElementById('leadBody').innerHTML;
 function openLead(slug,promo){
   if(!document.getElementById('leadForm')){$('leadBody').innerHTML=LEAD_HTML;bindForm()}
   const h=HOMES.find(x=>x.slug===slug);
-  $('prop').value=h?h.slug:'';
+  if(h)noteView(h.slug);
+  // no home picked (Get pre-qualified, rate bar): start the dropdown on the last home they opened; they can change it
+  $('prop').value=h?h.slug:(VIEWED[0]||'');
   $('leadKicker').textContent=h?'Interested in this home?':(promo?'Builder Rate Special':'Ready to buy?');
   $('leadTitle').textContent=h?label(h):(promo?'4.99% 30-yr fixed FHA, VA or USDA*':'Get pre-qualified');
   PROMO=!!promo;
@@ -733,12 +738,17 @@ function openQR(slug){
   openModal('qrModal');
 }
 
+// the home they want, for HubSpot's message field (same wording as the server)
+function hsNote(p){return ['Home: '+(p.Property||'General inquiry'),p['List price']&&'Price: '+p['List price'],p['Homes viewed']&&'Viewed: '+p['Homes viewed'],'Timeline: '+p['Buying timeline'],'Pre-approved: '+p['Pre-approved'],p.Message&&p.Message!=='(none)'&&'Message: '+p.Message,'Map: '+p['Property map link']].filter(Boolean).join('\n')}
 // copy each lead into HubSpot (same form as southernhl.com)
 function sendToHubSpot(p,f){
     const ck=(document.cookie.match(/hubspotutk=([^;]+)/)||[])[1];
-    return fetch('https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(8000),
-      body:JSON.stringify({fields:[{name:'firstname',value:f.first_name.value.trim()},{name:'lastname',value:f.last_name.value.trim()},{name:'email',value:f.email.value.trim()},{name:'phone',value:f.phone.value.trim()}],
-        context:Object.assign({pageUri:location.href,pageName:'Builder Rate Special map – '+(p.Property||'General inquiry')},ck?{hutk:ck}:{})})})
+    const base=[{name:'firstname',value:f.first_name.value.trim()},{name:'lastname',value:f.last_name.value.trim()},{name:'email',value:f.email.value.trim()},{name:'phone',value:f.phone.value.trim()}];
+    const note=hsNote(p);
+    const go=(fields,ctx)=>fetch('https://api.hsforms.com/submissions/v3/integration/submit/242109586/f7c9da26-9530-4f31-92b1-4db11e576281',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(8000),
+      body:JSON.stringify({fields,context:Object.assign({pageUri:location.href,pageName:'Builder Rate Special map – '+(p.Property||'General inquiry')},ctx)})});
+    return go(base.concat([{name:'message',value:note}]),ck?{hutk:ck}:{})
+      .then(r=>r.status===400?go(base,{}):r)
       .then(r=>{if(!r.ok)throw new Error('HubSpot '+r.status);});
 }
 
@@ -770,6 +780,7 @@ function bindForm(){$('leadForm').addEventListener('submit',async e=>{
     'Beds / Baths':h&&h.beds?`${h.beds} / ${h.baths}`:'',
     'Property map link':h?homeUrl(h):CFG.pageUrl,
     'Google Maps':h?`https://www.google.com/maps/search/?api=1&query=${h.lat},${h.lng}`:'',
+    'Homes viewed':VIEWED.map(s=>HOMES.find(x=>x.slug===s)).filter(Boolean).map(x=>`${label(x)}, ${cityLine(x)}`).join(' | '),
     'Buying timeline':f.timeline.value,'Pre-approved':f.pre_approved.value,
     Message:f.message.value.trim()||'(none)',Source:SOURCE+(PROMO?' – Builder Rate Special banner':''),
     Submitted:new Date().toLocaleString('en-US',{timeZone:'America/New_York'})
@@ -848,7 +859,7 @@ function render(){
     <span class="addr">${label(h)}</span><span class="meta">${cityLine(h)}${h.beds?` · ${h.beds} bd · ${h.baths} ba`:''}</span><span class="sr-only">– show on map</span></span></button></li>`).join('')+'</ul>';
 }
 ['q','fStatus','fType','fCity','fPrice','fBeds'].forEach(id=>$(id).addEventListener('input',render));
-function highlight(slug){document.querySelectorAll('.card.active').forEach(e=>e.classList.remove('active'));const c=$('c-'+slug);if(c){c.classList.add('active');c.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}
+function highlight(slug){noteView(slug);document.querySelectorAll('.card.active').forEach(e=>e.classList.remove('active'));const c=$('c-'+slug);if(c){c.classList.add('active');c.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}
 function focusHome(slug){const m=markers[slug];if(!m)return;cluster.zoomToShowLayer(m,()=>{m.openPopup();const b=document.querySelector('.leaflet-popup .pop button');if(b)b.focus({preventScroll:true})});highlight(slug)}
 
 
