@@ -97,7 +97,9 @@ aside{width:390px;min-width:320px;background:#fff;border-right:1px solid var(--l
 .gal .thumbs img{display:block;width:84px;height:56px;object-fit:cover;border-radius:4px}
 .gal .note{font-size:12px;color:var(--mute);margin:10px 2px 0;line-height:1.45}
 .pop .row .btn{flex:1;padding:9px 10px;font-size:13px}
+.glist .gh{font:700 13px Inter,sans-serif;color:var(--navy);margin:0 0 6px}.glist .gi{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin:0 0 6px;font:14px Inter,sans-serif;color:var(--ink);cursor:pointer;min-height:44px}.glist .gi b{color:var(--navy)}.glist .gi span{display:block;font-size:12.5px;color:var(--mute);margin-top:2px}
 .approx{font-size:11.5px;color:var(--amber);margin-top:4px}
+.pinhit{display:block}.pinhit .mk{margin:6px}
 .mk{width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .mk.sale{background:var(--navy)}.mk.pend{background:var(--amber)}.mk.land{background:var(--green)}
 /* modal */
@@ -814,7 +816,7 @@ bindForm();
 // map
 const map=L.map('map',{zoomControl:true}).setView([29.08,-82.15],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap contributors'}).addTo(map);
-const cluster=L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:40});
+const cluster=L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:40,zoomToBoundsOnClick:false});
 map.addLayer(cluster);
 const legend=L.control({position:'bottomright'});
 legend.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.innerHTML='<div><i style="background:#0c173d"></i>Home for sale</div>';return d};
@@ -834,13 +836,23 @@ function popupHtml(h){
 }
 const markers={};
 // phones: the map is short, so cap the popup to the map's height (it scrolls) and keep "I'm interested" on screen
+// tapping a group: big groups zoom in; small ones (or when zoomed in) list their homes so one more tap opens a home
+cluster.on('clusterclick',e=>{const c=e.layer,kids=c.getAllChildMarkers();
+  if(kids.length>10&&map.getZoom()<15){c.zoomToBounds({padding:[30,30]});return}
+  const hs=kids.map(k=>HOMES.find(x=>x.slug===k.slug)).filter(Boolean).sort((a,b)=>a.price-b.price);
+  L.popup({maxWidth:300,minWidth:240,maxHeight:300}).setLatLng(c.getLatLng()).setContent(`<div class="glist"><div class="gh">${hs.length} homes here · tap one</div>${hs.map(x=>`<button type="button" class="gi" onclick="pickHome('${x.slug}')"><b>${money(x.price)}</b> ${label(x)}<span>${cityLine(x)}${x.beds?` · ${x.beds} bd · ${x.baths} ba`:''}</span></button>`).join('')}</div>`).openOn(map);
+});
+function pickHome(slug){map.closePopup();focusHome(slug)}
+// the "Get the app" banner must never sit over the map while someone is picking a home
+function hideInstall(){const i=document.getElementById('install');if(i)i.classList.remove('show')}
+map.on('popupopen',hideInstall);map.getContainer().addEventListener('touchstart',hideInstall,{passive:true});
 map.on('popupopen',e=>{const h=map.getSize().y;const mh=matchMedia('(max-width:820px)').matches?Math.max(150,h-60):null;if(e.popup.options.maxHeight!==mh){e.popup.options.maxHeight=mh;e.popup.update()}});
 HOMES.forEach(h=>{
-  const icon=L.divIcon({className:'',html:`<div class="mk ${cls(h)}"></div>`,iconSize:[28,28],iconAnchor:[14,28],popupAnchor:[0,-26]});
+  const icon=L.divIcon({className:'pinhit',html:`<div class="mk ${cls(h)}"></div>`,iconSize:[40,40],iconAnchor:[20,40],popupAnchor:[0,-34]});
   const m=L.marker([h.lat,h.lng],{icon,title:label(h)+', '+money(h.price)+', '+h.status,alt:label(h)+', '+money(h.price)+', '+h.status,keyboard:true});
   m.bindPopup(()=>popupHtml(h),{maxWidth:320,minWidth:260});
   m.on('click',()=>highlight(h.slug));
-  markers[h.slug]=m;
+  m.slug=h.slug;markers[h.slug]=m;
 });
 
 // filters & list
@@ -859,7 +871,7 @@ function render(){
     <span class="addr">${label(h)}</span><span class="meta">${cityLine(h)}${h.beds?` · ${h.beds} bd · ${h.baths} ba`:''}</span><span class="sr-only">– show on map</span></span></button></li>`).join('')+'</ul>';
 }
 ['q','fStatus','fType','fCity','fPrice','fBeds'].forEach(id=>$(id).addEventListener('input',render));
-function highlight(slug){noteView(slug);document.querySelectorAll('.card.active').forEach(e=>e.classList.remove('active'));const c=$('c-'+slug);if(c){c.classList.add('active');c.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}
+function highlight(slug){noteView(slug);document.querySelectorAll('.card.active').forEach(e=>e.classList.remove('active'));const c=$('c-'+slug);if(c){c.classList.add('active');const box=$('sidePanel');if(box&&box.offsetParent){const r=c.getBoundingClientRect(),b=box.getBoundingClientRect();const d=r.top<b.top?r.top-b.top-8:(r.bottom>b.bottom?r.bottom-b.bottom+8:0);if(d)box.scrollTop+=d}}}
 function focusHome(slug){const m=markers[slug];if(!m)return;cluster.zoomToShowLayer(m,()=>{m.openPopup();const b=document.querySelector('.leaflet-popup .pop button');if(b)b.focus({preventScroll:true})});highlight(slug)}
 
 
